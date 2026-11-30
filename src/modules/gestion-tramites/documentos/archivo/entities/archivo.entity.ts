@@ -41,6 +41,15 @@ export class Archivo {
 
   @Column({ type: 'enum', enum: TipoSello, enumName: 'tipo_sello', array: true, nullable: true })
   tipos_sello: TipoSello[] | null;
+
+  @Column({ type: 'varchar', length: 20, nullable: true })
+  ph_tipo_referencia: string | null;
+
+  @Column({ type: 'varchar', length: 200, nullable: true })
+  ph_referencia: string | null;
+
+  @Column({ type: 'varchar', length: 200, nullable: true })
+  ph_referencia_unidad: string | null;
   
   @CreateDateColumn({ name: 'fecha_registro' })
   fecha_registro: Date;

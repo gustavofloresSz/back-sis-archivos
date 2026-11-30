@@ -18,6 +18,9 @@ import { GestionarTramiteDto } from './dto/gestionar-tramite.dto';
 import { PaginationTramitesDto } from './dto/pagination-tramites.dto';
 import { UpdateTramiteDto } from './dto/update-tramite.dto';
 import { TramitesService } from './tramites.service';
+import { AsignarUbicacionTramiteDto } from './dto/asignar-ubicacion-tramite.dto';
+import { RestriccionesService } from '../restricciones/restricciones.service';
+import { CrearRestriccionDto, LevantarRestriccionDto } from '../restricciones/dto/restriccion.dto';
 
 const crearInterceptorArchivosTramite = () =>
   FilesInterceptor('files', CANTIDAD_MAXIMA_ARCHIVOS_TRAMITE, {
@@ -40,7 +43,26 @@ const crearInterceptorArchivosTramite = () =>
 
 @Controller('tramites')
 export class TramitesController {
-  constructor(private readonly tramitesService: TramitesService) {}
+  constructor(private readonly tramitesService: TramitesService, private readonly restriccionesService: RestriccionesService) {}
+
+  @Get(':id/restricciones')
+  @PermissionProtected({ recurso: RecursoPermiso.TRAMITE, accion: 'ver' })
+  listarRestricciones(@Param('id', ParseIntPipe) id: number, @UserRequest() usuario: Usuario) {
+    return this.restriccionesService.listar(id, usuario);
+  }
+
+  @Post(':id/restricciones')
+  @PermissionProtected({ recurso: RecursoPermiso.TRAMITE, accion: 'editar' })
+  registrarRestriccion(@Param('id', ParseIntPipe) id: number, @Body() dto: CrearRestriccionDto, @UserRequest() usuario: Usuario) {
+    return this.restriccionesService.registrar(id, dto.restriccion, usuario);
+  }
+
+  @Patch(':id/restricciones/:restriccionId/levantar')
+  @PermissionProtected({ recurso: RecursoPermiso.TRAMITE, accion: 'editar' })
+  levantarRestriccion(@Param('id', ParseIntPipe) id: number, @Param('restriccionId', ParseIntPipe) restriccionId: number,
+    @Body() dto: LevantarRestriccionDto, @UserRequest() usuario: Usuario) {
+    return this.restriccionesService.levantar(id, restriccionId, dto.motivo_levantamiento, usuario);
+  }
 
   @Post('create')
   @PermissionProtected({ recurso: RecursoPermiso.TRAMITE, accion: 'crear' })
@@ -61,6 +83,16 @@ export class TramitesController {
     @UserRequest() currentUser: Usuario,
   ) {
     return this.tramitesService.update(id, updateTramiteDto, currentUser);
+  }
+
+  @Post(':id/ubicacion-fisica')
+  @PermissionProtected({ recurso: RecursoPermiso.UBICACION_FISICA, accion: 'asignar' })
+  asignarUbicacion(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: AsignarUbicacionTramiteDto,
+    @UserRequest() currentUser: Usuario,
+  ) {
+    return this.tramitesService.asignarUbicacion(id, dto, currentUser);
   }
 
   @Post(':id/archivos')

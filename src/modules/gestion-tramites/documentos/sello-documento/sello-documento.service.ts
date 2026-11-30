@@ -27,6 +27,7 @@ import { validarOperacionPermitida } from '../../../usuarios/policies/acceso-ins
 import { AplicarSelloDocumentoDto } from './dto/aplicar-sello-documento.dto';
 import { DatosSelloDocumento } from './interfaces/datos-sello-documento.interface';
 import { esUrbanizacion } from '../../catalogos/clasificacion-tramite/es-urbanizacion';
+import { datosPropiedadHorizontal, esPropiedadHorizontal, TIPOS_REFERENCIA_PH } from '../../catalogos/clasificacion-tramite/propiedad-horizontal';
 import {
   ALTO_SELLO_PLANO,
   ANCHO_SELLO,
@@ -38,6 +39,7 @@ import { ALTO_SELLO_RESOLUCION, dibujarSelloResolucion } from './templates/sello
 import { ArchivoService } from '../archivo/archivo.service';
 import { TipoSello } from '../archivo/enums/tipo-sello.enum';
 import { dibujarCodigoArchivo } from '../archivo/pdf/codigo-archivo';
+import { obtenerTitulosSelloInstitucional, TitulosSelloInstitucional } from './config/sello-institucional.config';
 
 const PUNTOS_POR_CM = 72 / 2.54;
 const MEDIDAS_PLANO = { ancho: 10 * PUNTOS_POR_CM, alto: 6.3 * PUNTOS_POR_CM };
@@ -91,7 +93,11 @@ export class SelloDocumentoService {
     }
 
     const tramite = await this.tramiteRepository.findOne({
-      relations: { tipo_tramite: true, clasificacion_tramite: true },
+      relations: {
+        tipo_tramite: true,
+        clasificacion_tramite: true,
+        usuario_registro: { institucion: true },
+      },
       where: {
         id: archivoOriginal.tramite_id,
         usuario_registro: {
@@ -101,6 +107,10 @@ export class SelloDocumentoService {
     });
     if (!tramite) {
       throw new NotFoundException('Trámite asociado no encontrado');
+    }
+    if ((dto.ph_tipo_referencia != null || dto.ph_referencia != null || dto.ph_referencia_unidad != null) &&
+      !esPropiedadHorizontal(tramite.clasificacion_tramite?.nombre)) {
+      throw new BadRequestException('Las referencias del sello solo corresponden a Propiedad horizontal.');
     }
 
     const rutaOriginal = this.archivoService.resolverRutaFisica(archivoOriginal);
@@ -114,16 +124,19 @@ export class SelloDocumentoService {
     }
 
     const tiposSello = Object.values(TipoSello).filter(tipo => dto.tipos_sello.includes(tipo));
+    const titulos = obtenerTitulosSelloInstitucional(tramite.usuario_registro?.institucion);
     const emision = new Date();
-    const datosPlano = tiposSello.includes(TipoSello.PLANO)
-      ? this.construirDatosSello(tramite, emision)
+    const datosSello = tiposSello.includes(TipoSello.PLANO) || esPropiedadHorizontal(tramite.clasificacion_tramite?.nombre)
+      ? this.construirDatosSello(tramite, emision, titulos.plano, dto)
       : null;
+    const datosPlano = tiposSello.includes(TipoSello.PLANO) ? datosSello : null;
     const bytesSellados = await this.generarPdfSellado(
       bytesOriginales,
       datosPlano,
       archivoOriginal.codigo,
       tiposSello.includes(TipoSello.RESOLUCION),
       emision,
+      titulos,
     );
     const nombreArchivo = this.generarNombreArchivo(archivoOriginal.nombre);
     const { sellados } =
@@ -145,6 +158,9 @@ export class SelloDocumentoService {
         es_sellado: true,
         codigo: archivoOriginal.codigo,
         tipos_sello: tiposSello,
+        ph_tipo_referencia: datosSello?.propiedadHorizontal ? dto.ph_tipo_referencia : null,
+        ph_referencia: datosSello?.propiedadHorizontal?.referencia ?? null,
+        ph_referencia_unidad: datosSello?.propiedadHorizontal?.referenciaUnidad ?? null,
       });
       const archivoGuardado = await this.archivoRepository.save(archivoSellado);
 
@@ -167,6 +183,7 @@ export class SelloDocumentoService {
     codigo: string,
     incluirResolucion: boolean,
     emision: Date,
+    titulos: TitulosSelloInstitucional,
   ): Promise<Uint8Array> {
     try {
       const documento = await PDFDocument.load(bytesOriginales);
@@ -205,6 +222,7 @@ export class SelloDocumentoService {
       }
       if (incluirResolucion) {
         const datosResolucion = {
+          tituloInstitucional: titulos.resolucion,
           fecha: this.formatearFechaEmision(emision),
           hora: emision.toLocaleTimeString('es-BO', {
             hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'America/La_Paz',
@@ -253,25 +271,49 @@ export class SelloDocumentoService {
     pagina.pushOperators(popGraphicsState());
   }
 
-  private construirDatosSello(tramite: Tramite, emision: Date): DatosSelloDocumento {
+  private construirDatosSello(tramite: Tramite, emision: Date, tituloInstitucional: string, referenciaPH?: Pick<AplicarSelloDocumentoDto, 'ph_tipo_referencia' | 'ph_referencia' | 'ph_referencia_unidad'>): DatosSelloDocumento {
     const datos: DatosSelloDocumento = {
+      tituloInstitucional,
       tipoPlano: this.normalizar(tramite.tipo_tramite?.nombre),
       resolucionMunicipal: this.normalizar(tramite.resolucion_municipal),
       fechaResolucion: this.formatearFechaResolucion(tramite.fecha_resolucion),
       zona: this.normalizar(tramite.zona),
       distrito: this.normalizar(tramite.distrito),
       fechaEmision: this.formatearFechaEmision(emision),
+      superficieAprobada: tramite.sup_aprobada != null && Number.isFinite(Number(tramite.sup_aprobada)) && Number(tramite.sup_aprobada) >= 0
+        ? String(tramite.sup_aprobada) : undefined,
     };
+    if (esPropiedadHorizontal(tramite.clasificacion_tramite?.nombre)) {
+      const ph = datosPropiedadHorizontal(tramite, tramite.clasificacion_tramite.nombre);
+      const tipoReferencia = referenciaPH?.ph_tipo_referencia;
+      const referencia = referenciaPH?.ph_referencia?.trim();
+      if (!TIPOS_REFERENCIA_PH.some(valor => valor === tipoReferencia) || !referencia || referencia.length > 200) {
+        throw new BadRequestException('Seleccione Planta, Bloque o Planta/Bloque y escriba la referencia al aplicar el sello.');
+      }
+      const referenciaUnidad = referenciaPH?.ph_referencia_unidad?.trim();
+      if (ph.ph_tipo_unidad === 'Parqueo') {
+        if (!referenciaUnidad || referenciaUnidad.length > 200) {
+          throw new BadRequestException('Escriba la referencia del Parqueo, Garaje o Estacionamiento al aplicar el sello.');
+        }
+      } else if (referenciaPH?.ph_referencia_unidad != null) {
+        throw new BadRequestException('La referencia de unidad solo corresponde a Parqueo, Garaje o Estacionamiento.');
+      }
+      datos.propiedadHorizontal = {
+        tipoReferencia: tipoReferencia!.toUpperCase(),
+        referencia,
+        unidad: ph.ph_tipo_unidad === 'Parqueo' ? ph.ph_denominacion_parqueo! : ph.ph_tipo_unidad!,
+        referenciaUnidad: ph.ph_tipo_unidad === 'Parqueo' ? referenciaUnidad : undefined,
+      };
+    }
     if (esUrbanizacion(tramite.clasificacion_tramite?.nombre)) {
       const manzano = tramite.manzano?.trim();
       const lote = tramite.lote?.trim();
-      const superficie = tramite.superficie;
-      if (!manzano || !lote || superficie == null || !Number.isFinite(Number(superficie)) || Number(superficie) < 0) {
+      if (!manzano || !lote || datos.superficieAprobada == null) {
         throw new BadRequestException(
-          'Completa Manzano, Lote y Superficie en Clasificación antes de aplicar el sello.',
+          'Completa Manzano y Lote en Clasificación y Superficie aprobada en Superficies antes de aplicar el sello.',
         );
       }
-      datos.urbanizacion = { manzano, lote, superficie: String(superficie) };
+      datos.urbanizacion = { manzano, lote, superficie: datos.superficieAprobada };
     }
     return datos;
   }

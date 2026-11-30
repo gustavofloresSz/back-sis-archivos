@@ -1,4 +1,5 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete, ParseIntPipe } from '@nestjs/common';
+import { Controller, Get, Post, Body, Patch, Param, Delete, ParseIntPipe, Query } from '@nestjs/common';
+import { ConsultarDisponibilidadDto } from './dto/consultar-disponibilidad.dto';
 import { UbicacionFisicaService } from './ubicacion-fisica.service';
 import { CreateUbicacionFisicaDto } from './dto/create-ubicacion-fisica.dto';
 import { UpdateUbicacionFisicaDto } from './dto/update-ubicacion-fisica.dto';
@@ -31,6 +32,15 @@ export class UbicacionFisicaController {
   )
   findAll(@UserRequest() currentUser: Usuario) {
     return this.service.findAll(currentUser);
+  }
+
+  @Get('disponibilidad')
+  @PermissionProtected({ recurso: RecursoPermiso.MOVIMIENTO_FISICO, accion: 'registrar' })
+  consultarDisponibilidad(
+    @Query() dto: ConsultarDisponibilidadDto,
+    @UserRequest() currentUser: Usuario,
+  ) {
+    return this.service.consultarDisponibilidad(dto, currentUser);
   }
 
   @Get(':id')

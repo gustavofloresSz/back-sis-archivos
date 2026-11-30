@@ -12,6 +12,8 @@ import { HistorialEstadoTramite } from '../workflow/historial-estado/entities/hi
 import { ComprobantePagoModule } from '../documentos/comprobante-pago/comprobante_pago.module';
 import { UbicacionFisica } from '../../control-fisico/ubicacion-fisica/entities/ubicacion-fisica.entity';
 import { TramiteWorkflowService } from '../workflow/tramite-workflow.service';
+import { Restriccion } from '../restricciones/entities/restriccion.entity';
+import { RestriccionesService } from '../restricciones/restricciones.service';
 
 @Module({
   imports: [
@@ -23,12 +25,13 @@ import { TramiteWorkflowService } from '../workflow/tramite-workflow.service';
       UbicacionFisica,
       EstadoTramite,
       HistorialEstadoTramite,
+      Restriccion,
     ]),
     ArchivoModule,
     ComprobantePagoModule,
   ],
   controllers: [TramitesController],
-  providers: [TramitesService, TramiteWorkflowService],
+  providers: [TramitesService, TramiteWorkflowService, RestriccionesService],
   exports: [TramitesService],
 })
 export class TramitesModule {}

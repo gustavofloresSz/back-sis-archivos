@@ -105,11 +105,12 @@ export function dibujarSelloCopiaLegalizada(
   }
   dibujarTextoCentrado(
     page,
-    'DIRECCIÓN DE GESTIÓN URBANA Y TERRITORIAL',
+    datos.tituloInstitucional,
     fuentes.negrita,
     tamano(12),
     sx(180),
     sy(70),
+    tamano(342),
   );
   dibujarTextoCentrado(
     page,
@@ -149,7 +150,7 @@ export function dibujarSelloCopiaLegalizada(
     sx,
     sy,
     134,
-    'TIPO DE PLANO:',
+    'TIPO DE PROYECTO:',
     datos.tipoPlano,
     8,
     350,
@@ -192,9 +193,12 @@ export function dibujarSelloCopiaLegalizada(
     172,
   );
   const urbanizacion = datos.urbanizacion;
-  dibujarCampo(page, fuentes, escala, sx, sy, 185, 'MANZANO:', urbanizacion?.manzano ?? '', 177, 350, !urbanizacion);
-  dibujarCampo(page, fuentes, escala, sx, sy, 202, 'LOTE:', urbanizacion?.lote ?? '', 8, 166, !urbanizacion);
-  dibujarCampo(page, fuentes, escala, sx, sy, 202, 'SUPERFICIE:', urbanizacion?.superficie ?? '', 172, 330, !urbanizacion);
+  const ph = datos.propiedadHorizontal;
+  dibujarCampo(page, fuentes, escala, sx, sy, 185, ph ? `${ph.tipoReferencia}:` : 'MANZANO:', ph?.referencia ?? urbanizacion?.manzano ?? '', 177, 350, !ph && !urbanizacion);
+  const tituloUnidad = ph?.referenciaUnidad != null ? `${ph.unidad.toUpperCase()}:` : 'LOTE:';
+  const valorUnidad = ph?.referenciaUnidad ?? ph?.unidad ?? urbanizacion?.lote ?? '';
+  dibujarCampo(page, fuentes, escala, sx, sy, 202, tituloUnidad, valorUnidad, 8, 166, !ph && !urbanizacion);
+  dibujarCampo(page, fuentes, escala, sx, sy, 202, 'SUPERFICIE:', datos.superficieAprobada ?? '', 172, 330, datos.superficieAprobada == null);
   page.drawText('m²', {
     x: sx(334),
     y: sy(202),
@@ -308,7 +312,11 @@ export function dibujarTextoCentrado(
   size: number,
   centroX: number,
   y: number,
+  anchoMaximo?: number,
 ): void {
+  if (anchoMaximo !== undefined) {
+    size = Math.min(size, anchoMaximo / fuente.widthOfTextAtSize(texto, 1));
+  }
   page.drawText(texto, {
     x: centroX - fuente.widthOfTextAtSize(texto, size) / 2,
     y,

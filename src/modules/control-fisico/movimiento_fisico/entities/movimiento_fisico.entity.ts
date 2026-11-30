@@ -4,9 +4,18 @@ import { Column, CreateDateColumn, Entity, JoinColumn, ManyToOne, PrimaryGenerat
 import { UbicacionFisica } from '../../ubicacion-fisica/entities/ubicacion-fisica.entity';
 
 export enum TipoMovimientoFisico {
+  DESARCHIVO = 'DESARCHIVO',
+  PRESTAMO_REVISION = 'PRESTAMO_REVISION',
+  // Conservados para interpretar el historial anterior; no admitidos en nuevas salidas.
   RETIRO = 'RETIRO',
   DEVOLUCION = 'DEVOLUCION',
   TRASLADO = 'TRASLADO',
+}
+
+export function estadoSalidaFisica(tipo?: string | null): 'DESARCHIVADO' | 'EN_PRESTAMO_REVISION' | null {
+  if (tipo === TipoMovimientoFisico.PRESTAMO_REVISION) return 'EN_PRESTAMO_REVISION';
+  if (tipo === TipoMovimientoFisico.DESARCHIVO || tipo === TipoMovimientoFisico.RETIRO) return 'DESARCHIVADO';
+  return null;
 }
 
 @Entity()

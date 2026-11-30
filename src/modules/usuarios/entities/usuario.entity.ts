@@ -13,6 +13,9 @@ export class Usuario {
     @Column({ type: 'varchar', length: 200 })
     nombre_completo:string;
 
+    @Column({ type: 'varchar', length: 200, nullable: true })
+    cargo: string | null;
+
     @Column({ type: 'varchar', length: 100, unique: true })
     login:string;
 

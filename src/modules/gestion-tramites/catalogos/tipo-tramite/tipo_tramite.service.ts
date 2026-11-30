@@ -14,6 +14,11 @@ export class TipoTramiteService {
   ) {}
 
   async create(createTipoTramiteDto: CreateTipoTramiteDto) {
+    createTipoTramiteDto = {
+      ...createTipoTramiteDto,
+      nombre: this.validarTexto(createTipoTramiteDto.nombre, 'nombre', 150),
+      segmento: this.validarTexto(createTipoTramiteDto.segmento, 'segmento', 100),
+    };
     const exists = await this.tipoTramiteRepository.findOne({
       where: { nombre: createTipoTramiteDto.nombre },
     });
@@ -77,6 +82,9 @@ export class TipoTramiteService {
   }
 
   async update(id: number,updateTipoTramiteDto: UpdateTipoTramiteDto,) {
+    if (updateTipoTramiteDto.nombre !== undefined) {
+      updateTipoTramiteDto = { ...updateTipoTramiteDto, nombre: this.validarTexto(updateTipoTramiteDto.nombre, 'nombre', 150) };
+    }
     const tipoTramite =await this.tipoTramiteRepository.findOne({
         where: { id },
     });
@@ -114,5 +122,14 @@ export class TipoTramiteService {
     return {
       message:'Tipo de trámite desactivado correctamente',
     };
+  }
+
+  private validarTexto(valor: string, campo: string, maximo: number): string {
+    if (typeof valor !== 'string' || !valor.trim()) {
+      throw new BadRequestException(`Ingrese el ${campo} del tipo de trámite.`);
+    }
+    const texto = valor.trim();
+    if (texto.length > maximo) throw new BadRequestException(`El ${campo} admite hasta ${maximo} caracteres.`);
+    return texto;
   }
 }

@@ -8,9 +8,15 @@ import { HistorialEstadoTramite } from '../../workflow/historial-estado/entities
 import { MovimientoFisico } from '../../../control-fisico/movimiento_fisico/entities/movimiento_fisico.entity';
 import { Column, CreateDateColumn, Entity, JoinColumn, ManyToOne, OneToMany, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
 import { UbicacionFisica } from '../../../control-fisico/ubicacion-fisica/entities/ubicacion-fisica.entity';
+import { Restriccion } from '../../restricciones/entities/restriccion.entity';
 
 @Entity()
 export class Tramite {
+    @OneToMany(() => Restriccion, restriccion => restriccion.tramite)
+    restricciones: Restriccion[];
+
+    restricciones_vigentes?: number;
+    restricciones_total?: number;
   @PrimaryGeneratedColumn()
   id: number;
 
@@ -43,6 +49,19 @@ export class Tramite {
 
   @Column({ type: 'varchar', length: 100, nullable: true })
   manzano: string | null;
+
+  @Column({ type: 'varchar', length: 30, nullable: true })
+  ph_tipo_unidad: string | null;
+
+  @Column({ type: 'varchar', length: 20, nullable: true })
+  ph_denominacion_parqueo: string | null;
+
+  @Column({ type: 'boolean', nullable: true })
+  ph_es_duplex: boolean | null;
+
+  @Column({ type: 'text', nullable: true })
+  ph_niveles_duplex: string | null;
+
 
   @Column({ type: 'varchar', length: 100, nullable: true })
   lote: string | null;

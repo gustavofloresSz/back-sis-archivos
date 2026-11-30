@@ -50,6 +50,7 @@ export class UsuariosService {
     const { password, ...datosUsuario } = dto;
     const usuario = this.userRepository.create({
       ...datosUsuario,
+      cargo: dto.cargo?.trim() || null,
       institucion_id: institucionId,
       estado: dto.estado ?? true,
       password: await bcrypt.hash(password, 10),
@@ -100,6 +101,7 @@ export class UsuariosService {
             search: `%${search}%`,
           })
             .orWhere('usuario.login ILIKE :search', { search: `%${search}%` })
+            .orWhere('usuario.cargo ILIKE :search', { search: `%${search}%` })
             .orWhere('rol.nombre ILIKE :search', { search: `%${search}%` })
             .orWhere('institucion.nombre ILIKE :search', {
               search: `%${search}%`,
@@ -232,6 +234,9 @@ export class UsuariosService {
     }
 
     const datosActualizacion = { ...dto };
+    if (dto.cargo !== undefined) {
+      datosActualizacion.cargo = dto.cargo?.trim() || null;
+    }
     if (datosActualizacion.password) {
       datosActualizacion.password = await bcrypt.hash(
         datosActualizacion.password,
@@ -269,6 +274,7 @@ export class UsuariosService {
   ): void {
     const modificaDatos = [
       dto.nombre_completo,
+      dto.cargo,
       dto.login,
       dto.password,
       dto.institucion_id,

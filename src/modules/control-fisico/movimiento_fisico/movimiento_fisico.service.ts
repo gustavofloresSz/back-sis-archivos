@@ -1,18 +1,21 @@
+import { BuscarReportesDto } from '../../gestion-tramites/reportes/dto/buscar-reportes.dto';
+import { aplicarFiltrosReporte, tieneFiltrosReporte } from '../../gestion-tramites/reportes/filtros-busqueda';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Brackets, Not, Repository } from 'typeorm';
+import { Not, Repository } from 'typeorm';
 import { CreateMovimientoFisicoDto } from './dto/create-movimiento_fisico.dto';
 import { UpdateMovimientoFisicoDto } from './dto/update-movimiento_fisico.dto';
-import { MovimientoFisico, TipoMovimientoFisico } from './entities/movimiento_fisico.entity';
+import { estadoSalidaFisica, MovimientoFisico, TipoMovimientoFisico } from './entities/movimiento_fisico.entity';
 import { Tramite } from '../../gestion-tramites/tramite/entities/tramite.entity';
 import { UbicacionFisica } from '../ubicacion-fisica/entities/ubicacion-fisica.entity';
 import { Usuario } from 'src/modules/usuarios/entities/usuario.entity';
+import { EstanteFisico } from '../estante-fisico/entities/estante-fisico.entity';
+import { AmbienteFisico } from '../ambiente-fisico/entities/ambiente-fisico.entity';
 import {
   obtenerInstitucionRestringida,
   validarOperacionPermitida,
 } from 'src/modules/usuarios/policies/acceso-institucional.policy';
 
-import { PaginationQueryDto } from '../../../common/pagination/pagination-query.dto';
 @Injectable()
 export class MovimientoFisicoService {
   constructor(
@@ -31,6 +34,22 @@ export class MovimientoFisicoService {
 
   async create(dto: CreateMovimientoFisicoDto, usuarioActual: Usuario) {
     validarOperacionPermitida(usuarioActual);
+    return this.repository.manager.transaction(async (manager) => {
+      const servicio = new MovimientoFisicoService(
+        manager.getRepository(MovimientoFisico),
+        manager.getRepository(Tramite),
+        manager.getRepository(UbicacionFisica),
+        manager.getRepository(Usuario),
+      );
+      await manager.findOne(Tramite, {
+        where: { id: dto.tramite_id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      return servicio.crearMovimiento(dto, usuarioActual);
+    });
+  }
+
+  private async crearMovimiento(dto: CreateMovimientoFisicoDto, usuarioActual: Usuario) {
     const usuario = await this.usuarioRepository.findOne({
       where: { id: usuarioActual.id },
     });
@@ -65,14 +84,14 @@ export class MovimientoFisicoService {
     }
     this.validarInstitucionUbicacion(tramite.ubicacion_fisica, usuario);
     const ultimoMovimiento = await this.obtenerUltimoMovimiento(tramite.id);
-    if (dto.tipo_movimiento === TipoMovimientoFisico.RETIRO) {
-      return this.registrarRetiro(dto, tramite, usuario, ultimoMovimiento);
+    if (dto.ubicacion_destino != null || dto.ubicacion_destino_id != null) {
+      throw new BadRequestException('No se admite cambiar la ubicación. La devolución debe realizarse en la ubicación original.');
+    }
+    if (dto.tipo_movimiento === TipoMovimientoFisico.DESARCHIVO || dto.tipo_movimiento === TipoMovimientoFisico.PRESTAMO_REVISION) {
+      return this.registrarSalida(dto, tramite, usuario, ultimoMovimiento);
     }
     if (dto.tipo_movimiento === TipoMovimientoFisico.DEVOLUCION) {
       return this.registrarDevolucion(dto, tramite, usuario, ultimoMovimiento);
-    }
-    if (dto.tipo_movimiento === TipoMovimientoFisico.TRASLADO) {
-      return this.registrarTraslado(dto, tramite, usuario, ultimoMovimiento);
     }
     throw new BadRequestException('Tipo de movimiento físico no válido');
   }
@@ -212,22 +231,22 @@ export class MovimientoFisicoService {
     return this.repository.remove(item);
   }
 
-  private async registrarRetiro(
+  private async registrarSalida(
     dto: CreateMovimientoFisicoDto,
     tramite: Tramite,
     usuario: Usuario,
     ultimoMovimiento: MovimientoFisico | null,
   ) {
-    if (ultimoMovimiento?.tipo_movimiento === TipoMovimientoFisico.RETIRO) {
+    if (estadoSalidaFisica(ultimoMovimiento?.tipo_movimiento)) {
       throw new BadRequestException(
-        'El trámite ya se encuentra retirado físicamente',
+        'El trámite tiene una salida pendiente de devolución.',
       );
     }
 
     const movimiento = this.repository.create({
       tramite_id: tramite.id,
       usuario_registro_id: usuario.id,
-      tipo_movimiento: TipoMovimientoFisico.RETIRO,
+      tipo_movimiento: dto.tipo_movimiento,
       ubicacion_origen_id: tramite.ubicacion_fisica_id,
       ubicacion_destino_id: null,
       nombre_persona: this.normalizarTexto(dto.nombre_persona),
@@ -244,17 +263,17 @@ export class MovimientoFisicoService {
     usuario: Usuario,
     ultimoMovimiento: MovimientoFisico | null,
   ) {
-    if (!ultimoMovimiento || ultimoMovimiento.tipo_movimiento !== TipoMovimientoFisico.RETIRO) {
+    if (!ultimoMovimiento || !estadoSalidaFisica(ultimoMovimiento.tipo_movimiento)) {
       throw new BadRequestException(
-        'El trámite no se encuentra retirado físicamente',
+        'El trámite no tiene una salida pendiente de devolución.',
       );
     }
 
-    const ubicacionDestinoId = dto.ubicacion_destino_id ?? tramite.ubicacion_fisica_id;
+    const ubicacionDestinoId = ultimoMovimiento.ubicacion_origen_id;
 
     if (!ubicacionDestinoId) {
       throw new BadRequestException(
-        'Debe seleccionar la ubicación física de destino',
+        'No se encontró la ubicación original de la salida.',
       );
     }
     const ubicacionDestino = await this.validarUbicacionFisica(
@@ -276,54 +295,9 @@ export class MovimientoFisicoService {
     const movimientoGuardado = await this.repository.save(movimiento);
 
     if (tramite.ubicacion_fisica_id !== ubicacionDestino.id) {
-      tramite.ubicacion_fisica_id = ubicacionDestino.id;
-      await this.tramiteRepository.save(tramite);
+      await this.tramiteRepository.update(tramite.id, { ubicacion_fisica_id: ubicacionDestino.id });
     }
 
-    return movimientoGuardado;
-  }
-
-  private async registrarTraslado(
-    dto: CreateMovimientoFisicoDto,
-    tramite: Tramite,
-    usuario: Usuario,
-    ultimoMovimiento: MovimientoFisico | null,
-  ) {
-    if (ultimoMovimiento?.tipo_movimiento === TipoMovimientoFisico.RETIRO) {
-      throw new BadRequestException(
-        'No se puede trasladar el trámite porque se encuentra retirado físicamente',
-      );
-    }
-    if (!dto.ubicacion_destino_id) {
-      throw new BadRequestException(
-        'Debe seleccionar la ubicación física de destino',
-      );
-    }
-    const ubicacionDestino = await this.validarUbicacionFisica(
-      dto.ubicacion_destino_id,
-      usuario.institucion_id,
-      tramite.id,
-    );
-    if (tramite.ubicacion_fisica_id === ubicacionDestino.id) {
-      throw new BadRequestException(
-        'La ubicación destino debe ser diferente a la ubicación actual',
-      );
-    }
-
-    const movimiento = this.repository.create({
-      tramite_id: tramite.id,
-      usuario_registro_id: usuario.id,
-      tipo_movimiento: TipoMovimientoFisico.TRASLADO,
-      ubicacion_origen_id: tramite.ubicacion_fisica_id,
-      ubicacion_destino_id: ubicacionDestino.id,
-      nombre_persona: this.normalizarTexto(dto.nombre_persona),
-      documento_persona: this.normalizarTexto(dto.documento_persona),
-      motivo: this.normalizarTexto(dto.motivo),
-    });
-
-    const movimientoGuardado = await this.repository.save(movimiento);
-    tramite.ubicacion_fisica_id = ubicacionDestino.id;
-    await this.tramiteRepository.save(tramite);
     return movimientoGuardado;
   }
 
@@ -383,6 +357,11 @@ export class MovimientoFisicoService {
       throw new BadRequestException('Ubicación física no encontrada');
     }
 
+    await this.validarEstanteDestino(ubicacion.estante_fisico_id, institucionId);
+    if (!ubicacion.estado) {
+      throw new BadRequestException('La ubicación física está inactiva.');
+    }
+
     const tramiteOcupante = await this.tramiteRepository.findOne({
       where: {
         ubicacion_fisica_id: id,
@@ -395,11 +374,22 @@ export class MovimientoFisicoService {
 
     if (tramiteOcupante) {
       throw new BadRequestException(
-        'La ubicación física seleccionada ya se encuentra ocupada por otro trámite',
+        'Ese lugar ya se encuentra ocupado por otro trámite. Elija otra fila y columna.',
       );
     }
 
     return ubicacion;
+  }
+
+  private async validarEstanteDestino(id: number, institucionId: number) {
+    const manager = this.repository.manager;
+    const estante = await manager.findOne(EstanteFisico, {
+      where: { id }, lock: { mode: 'pessimistic_write' },
+    });
+    const ambiente = estante && await manager.findOneBy(AmbienteFisico, { id: estante.ambiente_fisico_id });
+    if (!estante?.estado || !ambiente?.estado || ambiente.institucion_id !== institucionId) {
+      throw new BadRequestException('Seleccione un estante activo de su institución.');
+    }
   }
 
   private normalizarTexto(valor?: string | null): string | null {
@@ -459,16 +449,16 @@ export class MovimientoFisicoService {
         ubicacion_fisica: tramite.ubicacion_fisica,
         ultimo_movimiento: null,
         acciones_permitidas: [
-          TipoMovimientoFisico.RETIRO,
-          TipoMovimientoFisico.TRASLADO,
+          TipoMovimientoFisico.DESARCHIVO,
+          TipoMovimientoFisico.PRESTAMO_REVISION,
         ],
       };
     }
 
-    if (ultimoMovimiento.tipo_movimiento === TipoMovimientoFisico.RETIRO) {
+    if (estadoSalidaFisica(ultimoMovimiento.tipo_movimiento)) {
       return {
         tramite_id: tramite.id,
-        estado_fisico: 'RETIRADO',
+        estado_fisico: estadoSalidaFisica(ultimoMovimiento.tipo_movimiento),
         ubicacion_fisica: tramite.ubicacion_fisica,
         ultimo_movimiento: ultimoMovimiento,
         acciones_permitidas: [
@@ -483,21 +473,20 @@ export class MovimientoFisicoService {
       ubicacion_fisica: tramite.ubicacion_fisica,
       ultimo_movimiento: ultimoMovimiento,
       acciones_permitidas: [
-        TipoMovimientoFisico.RETIRO,
-        TipoMovimientoFisico.TRASLADO,
+        TipoMovimientoFisico.DESARCHIVO,
+        TipoMovimientoFisico.PRESTAMO_REVISION,
       ],
     };
   }
 
   async buscarTramitesControlFisico(
-    dto: PaginationQueryDto,
+    dto: BuscarReportesDto,
     usuario: Usuario,
   ) {
     const page = dto.page ?? 1;
     const limit = dto.limit ?? 10;
-    const search = dto.search?.trim().toLowerCase() ?? '';
 
-    if (!search) {
+    if (!tieneFiltrosReporte(dto)) {
       return {
         data: [],
         total: 0,
@@ -513,39 +502,16 @@ export class MovimientoFisicoService {
       .leftJoinAndSelect('ubicacion_fisica.estante_fisico', 'estante_fisico')
       .leftJoinAndSelect('estante_fisico.ambiente_fisico', 'ambiente_fisico')
       .leftJoinAndSelect('ambiente_fisico.institucion', 'institucion')
-      .leftJoin('tramite.usuario_registro', 'usuario_registro');
+      .leftJoin('tramite.usuario_registro', 'usuario_registro')
+      .leftJoin('usuario_registro.institucion', 'institucion_busqueda')
+      .leftJoin('tramite.tipo_tramite', 'tipo_tramite');
 
     const institucionId = obtenerInstitucionRestringida(usuario);
     if (institucionId !== null) {
-      queryBuilder.where(
-        'usuario_registro.institucion_id = :institucionId',
-        { institucionId },
-      );
+      queryBuilder.where('usuario_registro.institucion_id = :institucionId', { institucionId });
     }
-
+    aplicarFiltrosReporte(queryBuilder, dto);
     queryBuilder
-      .andWhere(
-        new Brackets((qb) => {
-          qb.where('LOWER(tramite.codigo_tramite) LIKE :search', {
-            search: `%${search}%`,
-          })
-            .orWhere('LOWER(tramite.nombres_apellidos) LIKE :search', {
-              search: `%${search}%`,
-            })
-            .orWhere('CAST(tramite.num_folder AS TEXT) LIKE :search', {
-              search: `%${search}%`,
-            })
-            .orWhere('CAST(tramite.num_tramite AS TEXT) LIKE :search', {
-              search: `%${search}%`,
-            })
-            .orWhere('LOWER(tramite.codigo_catastral) LIKE :search', {
-              search: `%${search}%`,
-            })
-            .orWhere('CAST(tramite.gestion AS TEXT) LIKE :search', {
-              search: `%${search}%`,
-            });
-        }),
-      )
       .orderBy('tramite.fecha_registro', 'DESC')
       .skip((page - 1) * limit)
       .take(limit);
@@ -571,16 +537,16 @@ export class MovimientoFisicoService {
             estado_fisico: 'EN_ARCHIVO',
             ultimo_movimiento: null,
             acciones_permitidas: [
-              TipoMovimientoFisico.RETIRO,
-              TipoMovimientoFisico.TRASLADO,
+              TipoMovimientoFisico.DESARCHIVO,
+              TipoMovimientoFisico.PRESTAMO_REVISION,
             ],
           };
         }
 
-        if (ultimoMovimiento.tipo_movimiento === TipoMovimientoFisico.RETIRO) {
+        if (estadoSalidaFisica(ultimoMovimiento.tipo_movimiento)) {
           return {
             ...tramite,
-            estado_fisico: 'RETIRADO',
+            estado_fisico: estadoSalidaFisica(ultimoMovimiento.tipo_movimiento),
             ultimo_movimiento: ultimoMovimiento,
             acciones_permitidas: [
               TipoMovimientoFisico.DEVOLUCION,
@@ -593,8 +559,8 @@ export class MovimientoFisicoService {
           estado_fisico: 'EN_ARCHIVO',
           ultimo_movimiento: ultimoMovimiento,
           acciones_permitidas: [
-            TipoMovimientoFisico.RETIRO,
-            TipoMovimientoFisico.TRASLADO,
+            TipoMovimientoFisico.DESARCHIVO,
+            TipoMovimientoFisico.PRESTAMO_REVISION,
           ],
         };
       }),

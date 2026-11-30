@@ -12,6 +12,7 @@ import { Tramite } from './entities/tramite.entity';
 import { TipoTramite } from '../catalogos/tipo-tramite/entities/tipo_tramite.entity';
 import { ClasificacionTramite } from '../catalogos/clasificacion-tramite/entities/clasificacion_tramite.entity';
 import { esUrbanizacion } from '../catalogos/clasificacion-tramite/es-urbanizacion';
+import { datosPropiedadHorizontal, esPropiedadHorizontal } from '../catalogos/clasificacion-tramite/propiedad-horizontal';
 import { Usuario } from '../../usuarios/entities/usuario.entity';
 import { ArchivoService, UploadedFileType } from '../documentos/archivo/archivo.service';
 import { ArchivoEstado } from '../documentos/archivo/enums/archivo-estado.enum';
@@ -30,7 +31,12 @@ import {
   validarOperacionPermitida,
 } from '../../usuarios/policies/acceso-institucional.policy';
 import { RecursoPermiso } from '../../usuarios/permiso/enums/recurso-permiso.enum';
-import { MovimientoFisico, TipoMovimientoFisico } from '../../control-fisico/movimiento_fisico/entities/movimiento_fisico.entity';
+import { estadoSalidaFisica, MovimientoFisico, TipoMovimientoFisico } from '../../control-fisico/movimiento_fisico/entities/movimiento_fisico.entity';
+import { AsignarUbicacionTramiteDto } from './dto/asignar-ubicacion-tramite.dto';
+import { EstanteFisico } from '../../control-fisico/estante-fisico/entities/estante-fisico.entity';
+import { AmbienteFisico } from '../../control-fisico/ambiente-fisico/entities/ambiente-fisico.entity';
+import { RestriccionesService } from '../restricciones/restricciones.service';
+import { Restriccion } from '../restricciones/entities/restriccion.entity';
 
 @Injectable()
 export class TramitesService {
@@ -53,6 +59,7 @@ export class TramitesService {
     private readonly archivoService: ArchivoService,
     private readonly comprobantePagoService: ComprobantePagoService,
     private readonly tramiteWorkflowService: TramiteWorkflowService,
+    private readonly restriccionesService: RestriccionesService,
   ) {}
 
   async create(
@@ -162,6 +169,7 @@ export class TramitesService {
     const datosTramite = {
       ...this.construirDatosParaCrearTramite(dto),
       ...this.datosUrbanizacion(dto, clasificacion.nombre),
+      ...datosPropiedadHorizontal(dto, clasificacion.nombre),
     };
 
     const tramiteGuardado = await this.tramiteRepository.manager.transaction(
@@ -206,7 +214,9 @@ export class TramitesService {
           estado_actual_id: estadoArchivado.id,
         });
 
-        return tramiteRepository.save(tramite);
+        const guardado = await tramiteRepository.save(tramite);
+        await this.restriccionesService.registrarPendientes(manager, guardado.id, dto.restricciones, usuario.id);
+        return guardado;
       },
     );
 
@@ -309,6 +319,7 @@ export class TramitesService {
       }
     }
 
+    const eraPropiedadHorizontal = esPropiedadHorizontal(tramite.clasificacion_tramite?.nombre);
     if (dto.clasificacion_tramite_id) {
       const clasificacion = await this.clasificacionRepository.findOneBy({
         id: dto.clasificacion_tramite_id,
@@ -329,6 +340,12 @@ export class TramitesService {
     }
 
     const datosActualizacion = this.construirDatosParaActualizarTramite(dto);
+    const camposPH = ['ph_tipo_unidad', 'ph_denominacion_parqueo', 'ph_es_duplex', 'ph_niveles_duplex'] as const;
+    const cambiosPH = Object.fromEntries(camposPH.filter(campo => dto[campo] !== undefined).map(campo => [campo, dto[campo]]));
+    Object.assign(datosActualizacion, datosPropiedadHorizontal(
+      { ...tramite, ...cambiosPH }, tramite.clasificacion_tramite?.nombre,
+      eraPropiedadHorizontal && !camposPH.some(campo => dto[campo] !== undefined),
+    ));
     const urbanizacion = this.datosUrbanizacion(dto, tramite.clasificacion_tramite?.nombre);
     this.asignarSiExiste(datosActualizacion, 'manzano', urbanizacion.manzano);
     this.asignarSiExiste(datosActualizacion, 'lote', urbanizacion.lote);
@@ -336,7 +353,12 @@ export class TramitesService {
 
     Object.assign(tramite, datosActualizacion);
 
-    const actualizado = await this.tramiteRepository.save(tramite);
+    const actualizado = await this.tramiteRepository.manager.transaction(async manager => {
+      const guardado = await manager.save(Tramite, tramite);
+      await this.restriccionesService.registrarPendientes(manager, tramite.id, dto.restricciones, currentUser.id);
+      await this.restriccionesService.levantarPendientes(manager, tramite.id, dto.levantamientos, currentUser.id);
+      return guardado;
+    });
 
     return {
       message: 'Trámite actualizado correctamente',
@@ -354,6 +376,8 @@ export class TramitesService {
 
     const query = this.tramiteRepository
       .createQueryBuilder('tramite')
+      .loadRelationCountAndMap('tramite.restricciones_vigentes', 'tramite.restricciones', 'restriccion', qb => qb.andWhere('restriccion.fecha_levantamiento IS NULL'))
+      .loadRelationCountAndMap('tramite.restricciones_total', 'tramite.restricciones')
       .leftJoinAndSelect('tramite.tipo_tramite', 'tipo_tramite')
       .leftJoinAndSelect(
         'tramite.clasificacion_tramite',
@@ -435,9 +459,7 @@ export class TramitesService {
       ...tramite,
       estado_fisico: !tramite.ubicacion_fisica_id
         ? 'SIN_ASIGNAR'
-        : movimientosPorTramite.get(tramite.id) === TipoMovimientoFisico.RETIRO
-          ? 'RETIRADO'
-          : 'EN_ARCHIVO',
+        : estadoSalidaFisica(movimientosPorTramite.get(tramite.id)) ?? 'EN_ARCHIVO',
     }));
 
     const totalPages = Math.ceil(total / limit);
@@ -503,6 +525,11 @@ export class TramitesService {
     tramite.archivos = (tramite.archivos ?? []).filter(
       (archivo) => archivo.estado === ArchivoEstado.ACTIVO,
     );
+    tramite.restricciones = await this.tramiteRepository.manager.getRepository(Restriccion).find({
+      where: { tramite_id: id },
+      relations: { usuario_registro: true, usuario_levantamiento: true },
+      order: { fecha_registro: 'DESC', id: 'DESC' },
+    });
     return tramite;
   }
   async remove(id: number, currentUser: Usuario) {
@@ -549,6 +576,56 @@ export class TramitesService {
 
   findEstadosInicialesPermitidos() {
     return this.tramiteWorkflowService.findEstadosInicialesPermitidos();
+  }
+
+  async asignarUbicacion(id: number, dto: AsignarUbicacionTramiteDto, usuario: Usuario) {
+    validarOperacionPermitida(usuario);
+    const fila = dto.fila.trim().toUpperCase();
+    const columna = dto.columna.trim().toUpperCase();
+    if (!fila || !columna) {
+      throw new BadRequestException('Complete la fila y la columna.');
+    }
+
+    await this.tramiteRepository.manager.transaction(async (manager) => {
+      const tramite = await manager.findOne(Tramite, {
+        where: { id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      const creador = tramite && await manager.findOneBy(Usuario, { id: tramite.usuario_registro_id });
+      if (!tramite || creador?.institucion_id !== usuario.institucion_id) {
+        throw new NotFoundException('Trámite no encontrado');
+      }
+      const estante = await manager.findOne(EstanteFisico, {
+        where: { id: dto.estante_fisico_id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      const ambiente = estante && await manager.findOneBy(AmbienteFisico, { id: estante.ambiente_fisico_id });
+      if (!estante?.estado || !ambiente?.estado || ambiente.institucion_id !== usuario.institucion_id) {
+        throw new BadRequestException('Seleccione un estante activo de su institución.');
+      }
+      const ubicaciones = manager.getRepository(UbicacionFisica);
+      const criterio = { estante_fisico_id: estante.id, fila, columna };
+      await ubicaciones.createQueryBuilder().insert().values({ ...criterio, estado: true }).orIgnore().execute();
+      const ubicacion = await ubicaciones.findOneOrFail({
+        where: criterio,
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!ubicacion.estado) {
+        throw new BadRequestException('La ubicación física está inactiva.');
+      }
+      if (tramite.ubicacion_fisica_id && tramite.ubicacion_fisica_id !== ubicacion.id) {
+        throw new BadRequestException('El trámite ya tiene una ubicación física asignada.');
+      }
+      const ocupante = await manager.findOneBy(Tramite, {
+        ubicacion_fisica_id: ubicacion.id,
+        id: Not(id),
+      });
+      if (ocupante) {
+        throw new BadRequestException('Esta ubicación física ya está ocupada por otro trámite.');
+      }
+      await manager.update(Tramite, id, { ubicacion_fisica_id: ubicacion.id });
+    });
+    return this.findOne(id, usuario);
   }
 
   private async validarUbicacionFisicaParaUsuario(

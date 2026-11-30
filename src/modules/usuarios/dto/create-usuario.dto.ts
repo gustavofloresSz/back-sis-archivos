@@ -4,6 +4,7 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  MaxLength,
   Min,
 } from 'class-validator';
 import { Type } from 'class-transformer';
@@ -12,6 +13,11 @@ export class CreateUsuarioDto {
     @IsString()
     @IsNotEmpty()
     nombre_completo: string;
+
+    @IsOptional()
+    @IsString()
+    @MaxLength(200)
+    cargo?: string | null;
 
     @IsString()
     @IsNotEmpty()

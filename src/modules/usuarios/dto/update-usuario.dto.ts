@@ -5,6 +5,7 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  MaxLength,
   Min,
   MinLength,
 } from 'class-validator';
@@ -17,6 +18,11 @@ export class UpdateUsuarioDto {
   @IsOptional()
   @IsString()
   nombre_completo?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  cargo?: string | null;
 
   @IsOptional()
   @IsString()

@@ -16,7 +16,7 @@ export const ALTO_SELLO_RESOLUCION = 184;
 export function dibujarSelloResolucion(
   pagina: PDFPage,
   fuentes: FuentesSello,
-  emision: { fecha: string; hora: string },
+  emision: { fecha: string; hora: string; tituloInstitucional: string },
   { x, y, escala }: PosicionSello,
 ): void {
   const sx = (valor: number) => x + valor * escala;
@@ -66,8 +66,9 @@ export function dibujarSelloResolucion(
   texto(lema, inicioTitulo, 39, tamanoLema);
   dibujarTextoCentrado(pagina, 'LEGALIZACIÓN', fuentes.negrita, 24 * escala, sx(248), sy(34));
   dibujarTextoCentrado(
-    pagina, 'DIRECCIÓN DE GESTIÓN URBANA Y TERRITORIAL',
+    pagina, emision.tituloInstitucional,
     fuentes.negrita, 11.5 * escala, sx(180), sy(60),
+    342 * escala,
   );
 
   justificar('La (s) presente (s) copia (s) fotostática (s) cursante (s) a', 10, 84);

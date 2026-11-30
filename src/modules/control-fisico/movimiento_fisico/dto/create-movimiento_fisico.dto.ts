@@ -1,22 +1,24 @@
 import { Type } from 'class-transformer';
-import { IsEnum, IsInt, IsOptional, IsString, Min } from 'class-validator';
+import { IsEmpty, IsIn, IsInt, IsOptional, IsString, Min } from 'class-validator';
 import { TipoMovimientoFisico } from '../entities/movimiento_fisico.entity';
 
 export class CreateMovimientoFisicoDto {
+
+  @IsOptional()
+  @IsEmpty({ message: 'La devolución se realiza en la ubicación original; no se admite otro destino.' })
+  ubicacion_destino?: never;
 
   @Type(() => Number)
   @IsInt()
   @Min(1)
   tramite_id: number;
 
-  @IsEnum(TipoMovimientoFisico)
+  @IsIn([TipoMovimientoFisico.DESARCHIVO, TipoMovimientoFisico.PRESTAMO_REVISION, TipoMovimientoFisico.DEVOLUCION])
   tipo_movimiento: TipoMovimientoFisico;
 
   @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  ubicacion_destino_id?: number;
+  @IsEmpty({ message: 'La devolución se realiza en la ubicación original; no se admite otro destino.' })
+  ubicacion_destino_id?: never;
 
   @IsOptional()
   @IsString()

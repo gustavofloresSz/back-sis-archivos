@@ -34,7 +34,7 @@ export function obtenerInstitucionParaOperacion(usuario: Usuario): number {
 export function validarOperacionPermitida(usuario: Usuario): void {
   if (esAdministradorGeneral(usuario)) {
     throw new ForbiddenException(
-      'El administrador general tiene acceso de consulta y no puede modificar datos operativos',
+      'El administrador tiene acceso de consulta y no puede modificar datos operativos',
     );
   }
 }

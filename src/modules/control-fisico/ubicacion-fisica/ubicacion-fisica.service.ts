@@ -9,6 +9,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { EstanteFisico } from '../estante-fisico/entities/estante-fisico.entity';
 import { UbicacionFisica } from './entities/ubicacion-fisica.entity';
+import { Tramite } from '../../gestion-tramites/tramite/entities/tramite.entity';
+import { ConsultarDisponibilidadDto } from './dto/consultar-disponibilidad.dto';
 import { Usuario } from '../../usuarios/entities/usuario.entity';
 import {
   obtenerInstitucionRestringida,
@@ -110,6 +112,27 @@ export class UbicacionFisicaService {
       ...ubicacion,
       ocupada: (cantidadPorUbicacion.get(ubicacion.id) ?? 0) > 0,
     }));
+  }
+
+  async consultarDisponibilidad(dto: ConsultarDisponibilidadDto, currentUser: Usuario) {
+    const estante = await this.estanteFisicoRepository.findOne({
+      where: { id: dto.estante_fisico_id, ambiente_fisico: { institucion_id: currentUser.institucion_id } },
+      relations: { ambiente_fisico: true },
+    });
+    if (!estante) throw new NotFoundException('Estante físico no encontrado');
+    const fila = this.normalizarTexto(dto.fila);
+    const columna = this.normalizarTexto(dto.columna);
+    if (!fila || !columna) throw new BadRequestException('Complete la fila y la columna.');
+    const ubicacion = await this.repository.findOneBy({ estante_fisico_id: estante.id, fila, columna });
+    const ocupante = ubicacion && await this.repository.manager.findOne(Tramite, {
+      where: { ubicacion_fisica_id: ubicacion.id },
+      select: { id: true },
+    });
+    return {
+      activa: estante.estado && estante.ambiente_fisico.estado && (ubicacion?.estado ?? true),
+      ocupada: !!ocupante,
+      tramite_ocupante_id: ocupante?.id ?? null,
+    };
   }
 
   async findOne(id: number, currentUser: Usuario) {

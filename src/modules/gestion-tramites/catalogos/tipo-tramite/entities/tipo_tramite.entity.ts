@@ -12,9 +12,6 @@ export class TipoTramite {
     @Column({ type: 'varchar', length: 100 })
     segmento: string;
 
-    @Column({ type: 'varchar', length: 300, nullable: true })
-    descripcion: string | null;
-
     @Column({ type: 'boolean', default: true })
     estado: boolean;
 

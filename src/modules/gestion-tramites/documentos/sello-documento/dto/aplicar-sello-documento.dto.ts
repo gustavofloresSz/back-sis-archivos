@@ -1,8 +1,20 @@
-import { Type } from 'class-transformer';
-import { ArrayNotEmpty, ArrayUnique, IsArray, IsEnum, IsInt, Min } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import { ArrayNotEmpty, ArrayUnique, IsArray, IsEnum, IsInt, IsOptional, IsIn, IsString, MaxLength, Min } from 'class-validator';
+import { TIPOS_REFERENCIA_PH } from '../../../catalogos/clasificacion-tramite/propiedad-horizontal';
 import { TipoSello } from '../../archivo/enums/tipo-sello.enum';
 
 export class AplicarSelloDocumentoDto {
+  @IsOptional() @IsIn(TIPOS_REFERENCIA_PH)
+  ph_tipo_referencia?: string;
+
+  @IsOptional() @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)
+  @IsString() @MaxLength(200)
+  ph_referencia?: string;
+
+  @IsOptional() @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)
+  @IsString() @MaxLength(200)
+  ph_referencia_unidad?: string;
+
   @Type(() => Number)
   @IsInt()
   @Min(1)

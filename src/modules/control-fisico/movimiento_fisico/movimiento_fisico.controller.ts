@@ -17,7 +17,7 @@ import { RecursoPermiso } from '../../usuarios/permiso/enums/recurso-permiso.enu
 import { CreateMovimientoFisicoDto } from './dto/create-movimiento_fisico.dto';
 import { MovimientoFisicoService } from './movimiento_fisico.service';
 
-import { PaginationQueryDto } from '../../../common/pagination/pagination-query.dto';
+import { BuscarReportesDto } from '../../gestion-tramites/reportes/dto/buscar-reportes.dto';
 const verMovimientos = PermissionProtected({
   recurso: RecursoPermiso.MOVIMIENTO_FISICO,
   accion: 'ver',
@@ -49,7 +49,7 @@ export class MovimientoFisicoController {
   @Get('buscar-tramites')
   @verMovimientos
   buscarTramitesControlFisico(
-    @Query() dto: PaginationQueryDto,
+    @Query() dto: BuscarReportesDto,
     @UserRequest() usuario: Usuario,
   ) {
     return this.service.buscarTramitesControlFisico(dto, usuario);

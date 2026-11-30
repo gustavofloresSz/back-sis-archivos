@@ -7,7 +7,7 @@ import {
   Res,
 } from '@nestjs/common';
 import { Response } from 'express';
-import { PermissionProtected } from '../../auth/decorators';
+import { PermissionProtected, PermissionProtectedAny } from '../../auth/decorators';
 import { RecursoPermiso } from '../../usuarios/permiso/enums/recurso-permiso.enum';
 import { ReportesService } from './reportes.service';
 import { BuscarReportesDto } from './dto/buscar-reportes.dto';
@@ -20,7 +20,7 @@ export class ReportesController {
   ) {}
 
   @Get('instituciones')
-  @PermissionProtected({ recurso: RecursoPermiso.TRAMITE, accion: 'ver' })
+  @PermissionProtectedAny({ recurso: RecursoPermiso.TRAMITE, accion: 'ver' }, { recurso: RecursoPermiso.MOVIMIENTO_FISICO, accion: 'ver' })
   obtenerInstituciones() {
     return this.reportesService.obtenerInstituciones();
   }

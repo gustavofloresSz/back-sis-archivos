@@ -1,3 +1,4 @@
+import { TipoDocumento } from './enums/tipo-documento.enum';
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
@@ -32,8 +33,9 @@ export class ArchivoService {
     private readonly archivoRepository: Repository<Archivo>,
   ) {}
 
-  async crearPendiente(file: UploadedFileType) {
+  async crearPendiente(file: UploadedFileType, tipoDocumento = TipoDocumento.OTRO) {
     const archivo = this.archivoRepository.create({
+      tipo_documento: tipoDocumento,
       nombre: file.filename,
       codigo: randomUUID(),
       nombre_original: file.originalname,
@@ -45,13 +47,15 @@ export class ArchivoService {
     return await this.archivoRepository.save(archivo);
   }
 
-  async crearPendientes(files: UploadedFileType[]) {
+  async crearPendientes(files: UploadedFileType[], tiposDocumento?: TipoDocumento[]) {
     if (!files || files.length === 0) {
       return [];
     }
 
-    const archivos = files.map((file) =>
+    if (tiposDocumento && tiposDocumento.length !== files.length) throw new BadRequestException('Indique un tipo de documento por cada PDF adjunto.');
+    const archivos = files.map((file, indice) =>
       this.archivoRepository.create({
+        tipo_documento: tiposDocumento?.[indice] ?? TipoDocumento.OTRO,
         nombre: file.filename,
         codigo: randomUUID(),
         nombre_original: file.originalname,
@@ -203,6 +207,17 @@ export class ArchivoService {
       throw new BadRequestException('Archivo no encontrado');
     }
     return archivo;
+  }
+
+  async contarPaginas(archivo: Archivo): Promise<{ paginas: number | null }> {
+    if (extname(archivo.nombre_original).toLowerCase() !== '.pdf') return { paginas: null };
+    try {
+      const documento = await PDFDocument.load(await readFile(this.resolverRutaFisica(archivo)));
+      return { paginas: documento.getPageCount() };
+    } catch {
+      // Los documentos antiguos no disponibles no deben impedir consultar los demás.
+      return { paginas: null };
+    }
   }
 
   remove(id: number) {

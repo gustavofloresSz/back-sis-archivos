@@ -1,4 +1,5 @@
-export enum TipoSello {
+export enum TipoDocumento {
   PLANO = 'plano',
   RESOLUCION = 'resolucion',
+  OTRO = 'otro',
 }

@@ -1,3 +1,4 @@
+import { TipoDocumento } from '../documentos/archivo/enums/tipo-documento.enum';
 import {
   BadRequestException,
   ForbiddenException,
@@ -7,6 +8,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Not, Repository } from 'typeorm';
 import { CreateTramiteDto } from './dto/create-tramite.dto';
+import { ConsultarNumeroTramiteDto } from './dto/consultar-numero-tramite.dto';
 import { UpdateTramiteDto } from './dto/update-tramite.dto';
 import { Tramite } from './entities/tramite.entity';
 import { TipoTramite } from '../catalogos/tipo-tramite/entities/tipo_tramite.entity';
@@ -62,6 +64,24 @@ export class TramitesService {
     private readonly restriccionesService: RestriccionesService,
   ) {}
 
+  async consultarNumero(dto: ConsultarNumeroTramiteDto, currentUser: Usuario) {
+    validarOperacionPermitida(currentUser);
+    const usuario = await this.usuarioRepository.findOne({
+      where: { id: currentUser.id }, relations: { institucion: true },
+    });
+    if (!usuario?.institucion) {
+      throw new BadRequestException('El usuario no tiene institución asignada');
+    }
+    const sufijo = `-${usuario.institucion.sigla.trim().toUpperCase()}-${dto.gestion}-${String(dto.num_tramite).padStart(6, '0')}`;
+    const coincidencias = await this.tramiteRepository.createQueryBuilder('tramite')
+      .select("DISTINCT split_part(tramite.codigo_tramite, '-', 1)", 'segmento')
+      .where('tramite.num_tramite = :numero', { numero: dto.num_tramite })
+      .andWhere('tramite.gestion = :gestion', { gestion: dto.gestion })
+      .andWhere('RIGHT(tramite.codigo_tramite, LENGTH(:sufijo)) = :sufijo', { sufijo })
+      .getRawMany<{ segmento: string }>();
+    return { segmentos: coincidencias.map(item => item.segmento).sort() };
+  }
+
   async create(
     dto: CreateTramiteDto,
     currentUser: Usuario,
@@ -79,7 +99,7 @@ export class TramitesService {
     }
 
     const archivosPendientes =
-      files.length > 0 ? await this.archivoService.crearPendientes(files) : [];
+      files.length > 0 ? await this.archivoService.crearPendientes(files, dto.tipos_documento) : [];
 
     const tipoTramite = await this.tipoRepository.findOneBy({
       id: dto.tipo_tramite_id,
@@ -703,6 +723,7 @@ export class TramitesService {
   ): Partial<Tramite> {
     return {
       nombres_apellidos: dto.nombres_apellidos,
+      ci: dto.ci?.trim() || null,
       matricula: dto.matricula,
       descripcion: dto.descripcion,
       zona: dto.zona,
@@ -734,6 +755,7 @@ export class TramitesService {
     const datos: Partial<Tramite> = {};
 
     this.asignarSiExiste(datos, 'nombres_apellidos', dto.nombres_apellidos);
+    this.asignarSiExiste(datos, 'ci', dto.ci === undefined ? undefined : dto.ci?.trim() || null);
     this.asignarSiExiste(datos, 'matricula', dto.matricula);
     this.asignarSiExiste(datos, 'descripcion', dto.descripcion);
     this.asignarSiExiste(datos, 'zona', dto.zona);
@@ -791,7 +813,7 @@ export class TramitesService {
     files: UploadedFileType[] = [],
   ) {
     const archivosPendientes =
-      files.length > 0 ? await this.archivoService.crearPendientes(files) : [];
+      files.length > 0 ? await this.archivoService.crearPendientes(files, dto.tipos_documento) : [];
 
     const tramiteActualizado = await this.cambiarEstadoTramite(
       tramiteId,
@@ -820,6 +842,7 @@ export class TramitesService {
     tramiteId: number,
     usuario: Usuario,
     files: UploadedFileType[] = [],
+    tiposDocumento?: TipoDocumento[],
   ) {
     validarOperacionPermitida(usuario);
 
@@ -828,7 +851,7 @@ export class TramitesService {
     }
 
     const tramite = await this.findOne(tramiteId, usuario);
-    const archivosPendientes = await this.archivoService.crearPendientes(files);
+    const archivosPendientes = await this.archivoService.crearPendientes(files, tiposDocumento);
     const archivos = await this.archivoService.activarArchivos(
       archivosPendientes.map((archivo) => archivo.id),
       tramite,

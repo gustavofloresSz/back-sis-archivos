@@ -1,3 +1,4 @@
+import { AdjuntarArchivosDto } from '../../documentos/archivo/dto/adjuntar-archivos.dto';
 import { Transform, Type } from 'class-transformer';
 import {
   IsDateString,
@@ -15,7 +16,7 @@ import {
 } from 'class-validator';
 import { DENOMINACIONES_PARQUEO_PH, TIPOS_UNIDAD_PH } from '../../catalogos/clasificacion-tramite/propiedad-horizontal';
 
-export class CreateTramiteDto {
+export class CreateTramiteDto extends AdjuntarArchivosDto {
   @IsOptional() @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)
   @IsIn(TIPOS_UNIDAD_PH)
   ph_tipo_unidad?: string | null;
@@ -54,6 +55,11 @@ export class CreateTramiteDto {
   @IsString()
   @IsNotEmpty()
   nombres_apellidos: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  ci?: string | null;
 
   @IsOptional()
   @IsString()

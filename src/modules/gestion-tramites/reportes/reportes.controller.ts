@@ -66,4 +66,13 @@ export class ReportesController {
     return enviarArchivo(response, archivo, true);
   }
 
+  @Get('tramites/:id/archivos/:archivoId/paginas')
+  @PermissionProtected(
+    { recurso: RecursoPermiso.TRAMITE, accion: 'ver' },
+    { recurso: RecursoPermiso.ARCHIVO, accion: 'ver' },
+  )
+  contarPaginasArchivo(@Param('id', ParseIntPipe) id: number, @Param('archivoId', ParseIntPipe) archivoId: number) {
+    return this.reportesService.contarPaginasArchivo(id, archivoId);
+  }
+
 }

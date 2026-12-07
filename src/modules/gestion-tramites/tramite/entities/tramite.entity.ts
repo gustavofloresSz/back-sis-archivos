@@ -35,6 +35,9 @@ export class Tramite {
   @Column({ type: 'varchar', length: 250 })
   nombres_apellidos: string;
 
+  @Column({ type: 'text', nullable: true })
+  ci: string | null;
+
   @Column({ type: 'varchar', length: 100, nullable: true })
   matricula: string | null;
 

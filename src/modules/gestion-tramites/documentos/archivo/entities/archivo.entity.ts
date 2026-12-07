@@ -1,7 +1,7 @@
 import { Tramite } from '../../../tramite/entities/tramite.entity';
 import { Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, PrimaryGeneratedColumn } from 'typeorm';
 import { ArchivoEstado } from '../enums/archivo-estado.enum';
-import { TipoSello } from '../enums/tipo-sello.enum';
+import { TipoDocumento } from '../enums/tipo-documento.enum';
 
 @Entity()
 @Index('IDX_archivo_codigo', ['codigo'])
@@ -39,8 +39,8 @@ export class Archivo {
   @Column({ type: 'boolean', default: false })
   es_sellado: boolean;
 
-  @Column({ type: 'enum', enum: TipoSello, enumName: 'tipo_sello', array: true, nullable: true })
-  tipos_sello: TipoSello[] | null;
+  @Column({ type: 'enum', enum: TipoDocumento, enumName: 'tipo_documento', nullable: true })
+  tipo_documento: TipoDocumento | null;
 
   @Column({ type: 'varchar', length: 20, nullable: true })
   ph_tipo_referencia: string | null;

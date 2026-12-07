@@ -1,3 +1,4 @@
+import { AdjuntarArchivosDto } from '../../documentos/archivo/dto/adjuntar-archivos.dto';
 import { Transform, TransformFnParams, Type } from 'class-transformer';
 import {
   IsBoolean,
@@ -19,7 +20,7 @@ const transformarBooleanoFormulario = ({
   return valor;
 };
 
-export class GestionarTramiteDto {
+export class GestionarTramiteDto extends AdjuntarArchivosDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)

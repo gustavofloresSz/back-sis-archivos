@@ -67,4 +67,11 @@ export class ReportesService {
     return this.archivoService.prepararEntrega(archivo);
   }
 
+  async contarPaginasArchivo(tramiteId: number, archivoId: number) {
+    const tramite = await this.tramitesService.findOneParaReporte(tramiteId);
+    const archivo = tramite.archivos.find(item => item.id === archivoId);
+    if (!archivo) throw new NotFoundException('Archivo no encontrado en este trámite');
+    return this.archivoService.contarPaginas(archivo);
+  }
+
 }

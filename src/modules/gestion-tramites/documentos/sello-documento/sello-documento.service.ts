@@ -18,7 +18,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile, unlink, writeFile } from 'node:fs/promises';
 import { basename, extname, resolve } from 'node:path';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { ArchivoEstado } from '../archivo/enums/archivo-estado.enum';
 import { Archivo } from '../archivo/entities/archivo.entity';
 import { Tramite } from '../../tramite/entities/tramite.entity';
@@ -37,7 +37,7 @@ import {
 } from './templates/sello-copia-legalizada.template';
 import { ALTO_SELLO_RESOLUCION, dibujarSelloResolucion } from './templates/sello-resolucion.template';
 import { ArchivoService } from '../archivo/archivo.service';
-import { TipoSello } from '../archivo/enums/tipo-sello.enum';
+import { TipoDocumento } from '../archivo/enums/tipo-documento.enum';
 import { dibujarCodigoArchivo } from '../archivo/pdf/codigo-archivo';
 import { obtenerTitulosSelloInstitucional, TitulosSelloInstitucional } from './config/sello-institucional.config';
 
@@ -92,6 +92,11 @@ export class SelloDocumentoService {
       throw new BadRequestException('El PDF original no tiene un código de archivo asignado');
     }
 
+    const tipoDocumento = archivoOriginal.tipo_documento;
+    if (tipoDocumento !== TipoDocumento.PLANO && tipoDocumento !== TipoDocumento.RESOLUCION) {
+      throw new BadRequestException('Solo se pueden sellar documentos identificados como Plano o Resolución.');
+    }
+
     const tramite = await this.tramiteRepository.findOne({
       relations: {
         tipo_tramite: true,
@@ -123,20 +128,22 @@ export class SelloDocumentoService {
       throw new BadRequestException('El archivo seleccionado no es un PDF válido');
     }
 
-    const tiposSello = Object.values(TipoSello).filter(tipo => dto.tipos_sello.includes(tipo));
+
     const titulos = obtenerTitulosSelloInstitucional(tramite.usuario_registro?.institucion);
     const emision = new Date();
-    const datosSello = tiposSello.includes(TipoSello.PLANO) || esPropiedadHorizontal(tramite.clasificacion_tramite?.nombre)
+    const datosSello = tipoDocumento === TipoDocumento.PLANO || esPropiedadHorizontal(tramite.clasificacion_tramite?.nombre)
       ? this.construirDatosSello(tramite, emision, titulos.plano, dto)
       : null;
-    const datosPlano = tiposSello.includes(TipoSello.PLANO) ? datosSello : null;
+    const datosPlano = tipoDocumento === TipoDocumento.PLANO ? datosSello : null;
     const bytesSellados = await this.generarPdfSellado(
       bytesOriginales,
       datosPlano,
       archivoOriginal.codigo,
-      tiposSello.includes(TipoSello.RESOLUCION),
+      tipoDocumento === TipoDocumento.RESOLUCION,
       emision,
       titulos,
+      tipoDocumento === TipoDocumento.RESOLUCION
+        ? dto.fs_legalizacion ?? await this.calcularFolios(tramite.id) : undefined,
     );
     const nombreArchivo = this.generarNombreArchivo(archivoOriginal.nombre);
     const { sellados } =
@@ -150,14 +157,14 @@ export class SelloDocumentoService {
         nombre: nombreArchivo,
         nombre_original: this.generarNombreOriginal(
           archivoOriginal.nombre_original,
-          tiposSello,
+          tipoDocumento,
         ),
         ruta: this.archivoService.rutaParaPersistir(rutaDestino),
         tramite_id: tramite.id,
         estado: ArchivoEstado.ACTIVO,
         es_sellado: true,
         codigo: archivoOriginal.codigo,
-        tipos_sello: tiposSello,
+        tipo_documento: tipoDocumento,
         ph_tipo_referencia: datosSello?.propiedadHorizontal ? dto.ph_tipo_referencia : null,
         ph_referencia: datosSello?.propiedadHorizontal?.referencia ?? null,
         ph_referencia_unidad: datosSello?.propiedadHorizontal?.referenciaUnidad ?? null,
@@ -177,6 +184,18 @@ export class SelloDocumentoService {
     }
   }
 
+  private async calcularFolios(tramiteId: number): Promise<string> {
+    const originales = await this.archivoRepository.find({ where: {
+      tramite_id: tramiteId, estado: ArchivoEstado.ACTIVO, es_sellado: false,
+      tipo_documento: In([TipoDocumento.PLANO, TipoDocumento.RESOLUCION]),
+    } });
+    const conteos = await Promise.all(originales.map(archivo => this.archivoService.contarPaginas(archivo)));
+    if (!conteos.length || conteos.some(conteo => conteo.paginas === null)) {
+      throw new BadRequestException('No se pudo calcular FS. Ingrese el valor antes de generar la copia legalizada.');
+    }
+    return String(Math.floor(conteos.reduce((total, conteo) => total + conteo.paginas!, 0) / 2));
+  }
+
   private async generarPdfSellado(
     bytesOriginales: Uint8Array,
     datosPlano: DatosSelloDocumento | null,
@@ -184,6 +203,7 @@ export class SelloDocumentoService {
     incluirResolucion: boolean,
     emision: Date,
     titulos: TitulosSelloInstitucional,
+    folios?: string,
   ): Promise<Uint8Array> {
     try {
       const documento = await PDFDocument.load(bytesOriginales);
@@ -222,6 +242,9 @@ export class SelloDocumentoService {
       }
       if (incluirResolucion) {
         const datosResolucion = {
+          // Si el cliente no envía FS, se cuentan solo las páginas originales,
+          // antes de añadir la hoja del sello. Un único PDF es suficiente.
+          folios: folios ?? String(Math.floor(paginas.length / 2)),
           tituloInstitucional: titulos.resolucion,
           fecha: this.formatearFechaEmision(emision),
           hora: emision.toLocaleTimeString('es-BO', {
@@ -327,13 +350,9 @@ export class SelloDocumentoService {
     return `${Date.now()}-${randomUUID().slice(0, 8)}-${nombreBase}-sellado.pdf`;
   }
 
-  private generarNombreOriginal(nombreOriginal: string, tiposSello: TipoSello[]): string {
+  private generarNombreOriginal(nombreOriginal: string, tipoDocumento: TipoDocumento): string {
     const nombreBase = basename(nombreOriginal, extname(nombreOriginal));
-    const etiquetas: Record<TipoSello, string> = {
-      [TipoSello.PLANO]: 'Plano',
-      [TipoSello.RESOLUCION]: 'Resolución',
-    };
-    const sellos = tiposSello.map(tipo => etiquetas[tipo]).join(' y ');
+    const sellos = tipoDocumento === TipoDocumento.PLANO ? 'Plano' : 'Resolución';
     const sufijo = ` - copia legalizada (${sellos}).pdf`;
     const limiteNombreBase = 255 - sufijo.length;
     const nombreCorto = Array.from(nombreBase).slice(0, limiteNombreBase).join('').trimEnd();

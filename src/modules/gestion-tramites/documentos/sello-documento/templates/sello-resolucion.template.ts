@@ -16,7 +16,7 @@ export const ALTO_SELLO_RESOLUCION = 184;
 export function dibujarSelloResolucion(
   pagina: PDFPage,
   fuentes: FuentesSello,
-  emision: { fecha: string; hora: string; tituloInstitucional: string },
+  emision: { fecha: string; hora: string; tituloInstitucional: string; folios?: string },
   { x, y, escala }: PosicionSello,
 ): void {
   const sx = (valor: number) => x + valor * escala;
@@ -75,6 +75,12 @@ export function dibujarSelloResolucion(
   texto('Fs.:', 10, 101, 11);
   const inicioGuiaFolios = 10 + fuentes.regular.widthOfTextAtSize('Fs.:', 11);
   linea(inicioGuiaFolios, 104, 130, 104, true);
+  if (emision.folios != null) {
+    const izquierda = inicioGuiaFolios + 6;
+    const anchoDisponible = 128 - izquierda;
+    const size = Math.min(11, anchoDisponible / fuentes.negrita.widthOfTextAtSize(emision.folios, 1));
+    texto(emision.folios, izquierda, 101, size, true);
+  }
   justificar('concuerda (n) fielmente con el (los)', 133, 101);
   justificar('original (les) de su referencia, a la (s) que en caso', 10, 118);
   justificar('necesario me remito para fines consiguientes de ley.', 10, 135);

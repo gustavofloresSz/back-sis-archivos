@@ -29,6 +29,12 @@ export class ArchivoController {
     return enviarArchivo(res, await this.archivoService.prepararEntrega(archivo));
   }
 
+  @Get(':id/paginas')
+  @PermissionProtected({ recurso: RecursoPermiso.ARCHIVO, accion: 'ver' })
+  async contarPaginas(@Param('id', ParseIntPipe) id: number, @UserRequest() currentUser: Usuario) {
+    return this.archivoService.contarPaginas(await this.archivoService.findOne(id, currentUser));
+  }
+
   @Get('descargar/:id')
   @PermissionProtected(
     { recurso: RecursoPermiso.ARCHIVO, accion: 'ver' },

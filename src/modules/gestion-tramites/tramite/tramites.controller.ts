@@ -1,3 +1,4 @@
+import { AdjuntarArchivosDto } from '../documentos/archivo/dto/adjuntar-archivos.dto';
 import {Body,Controller,Delete,Get,Param,ParseIntPipe,Patch,Post,Query,UploadedFiles,UseInterceptors,} from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
@@ -20,6 +21,7 @@ import { UpdateTramiteDto } from './dto/update-tramite.dto';
 import { TramitesService } from './tramites.service';
 import { AsignarUbicacionTramiteDto } from './dto/asignar-ubicacion-tramite.dto';
 import { RestriccionesService } from '../restricciones/restricciones.service';
+import { ConsultarNumeroTramiteDto } from './dto/consultar-numero-tramite.dto';
 import { CrearRestriccionDto, LevantarRestriccionDto } from '../restricciones/dto/restriccion.dto';
 
 const crearInterceptorArchivosTramite = () =>
@@ -44,6 +46,12 @@ const crearInterceptorArchivosTramite = () =>
 @Controller('tramites')
 export class TramitesController {
   constructor(private readonly tramitesService: TramitesService, private readonly restriccionesService: RestriccionesService) {}
+
+  @Get('disponibilidad-numero')
+  @PermissionProtected({ recurso: RecursoPermiso.TRAMITE, accion: 'crear' })
+  consultarNumero(@Query() dto: ConsultarNumeroTramiteDto, @UserRequest() usuario: Usuario) {
+    return this.tramitesService.consultarNumero(dto, usuario);
+  }
 
   @Get(':id/restricciones')
   @PermissionProtected({ recurso: RecursoPermiso.TRAMITE, accion: 'ver' })
@@ -99,11 +107,12 @@ export class TramitesController {
   @PermissionProtected({ recurso: RecursoPermiso.ARCHIVO, accion: 'agregar' })
   @UseInterceptors(crearInterceptorArchivosTramite())
   agregarArchivos(
+    @Body() dto: AdjuntarArchivosDto,
     @Param('id', ParseIntPipe) id: number,
     @UploadedFiles() files: UploadedFileType[],
     @UserRequest() currentUser: Usuario,
   ) {
-    return this.tramitesService.agregarArchivos(id, currentUser, files);
+    return this.tramitesService.agregarArchivos(id, currentUser, files, dto.tipos_documento);
   }
 
   @Get('workflow/estados-iniciales')
